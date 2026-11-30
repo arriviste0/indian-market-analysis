@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: #f7f5f2;
+  color: #1a1412;
+  @apply antialiased selection:bg-[#5B1FD6]/15 selection:text-[#5B1FD6];
+}
+
+.card {
+  @apply rounded-xl border border-[#E5E2DC] bg-white p-5 shadow-[0_1px_2px_rgba(26,20,18,0.03)];
+}
+
+.card-interactive {
+  @apply card transition-all duration-150 hover:border-[#CFC9BF] hover:shadow-[0_6px_20px_rgba(26,20,18,0.06)];
+}
+
+.badge {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium tracking-tight;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#5B1FD6] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4C17B8] disabled:opacity-50;
+}
+
+.btn-dark {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1D1614] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#312623] disabled:opacity-50;
+}
+
+.btn-outline {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DEDAD3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1A1412] transition-colors hover:bg-[#F3F0EB] disabled:opacity-50;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.hatch-bg {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 14px,
+    rgba(214, 209, 200, 0.32) 14px,
+    rgba(214, 209, 200, 0.32) 15px
+  );
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f2efe9;
+}
+::-webkit-scrollbar-thumb {
+  background: #d4cfc6;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bab3a8;
+}
