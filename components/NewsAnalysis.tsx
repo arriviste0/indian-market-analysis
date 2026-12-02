@@ -38,6 +38,7 @@ export function NewsAnalysisPage() {
   const [refreshing, setRefreshing] = React.useState(false);
 
   const [selectedSource, setSelectedSource] = React.useState<string>('All');
+  const [selectedSector, setSelectedSector] = React.useState<string>('All');
   const [selectedImpact, setSelectedImpact] = React.useState<string>('All');
   const [query, setQuery] = React.useState('');
 
@@ -147,6 +148,7 @@ export function NewsAnalysisPage() {
         setCustomHeadline('');
         setCustomSnippet('');
         setSelectedSource('All');
+        setSelectedSector('All');
         setSelectedImpact('All');
       }
     } catch (err) {
@@ -162,6 +164,14 @@ export function NewsAnalysisPage() {
     return Array.from(set);
   }, [items]);
 
+  const allSectors = React.useMemo(() => {
+    const set = new Set<string>(['All']);
+    items.forEach((it) => {
+      if (it.primarySector) set.add(it.primarySector);
+    });
+    return Array.from(set);
+  }, [items]);
+
   const stats = React.useMemo(() => {
     const pos = items.filter((i) => i.overallImpact === 'Positive').length;
     const neg = items.filter((i) => i.overallImpact === 'Negative').length;
@@ -171,17 +181,18 @@ export function NewsAnalysisPage() {
   const filteredItems = React.useMemo(() => {
     return items.filter((it) => {
       if (selectedSource !== 'All' && it.source !== selectedSource) return false;
+      if (selectedSector !== 'All' && it.primarySector !== selectedSector) return false;
       if (selectedImpact !== 'All' && it.overallImpact !== selectedImpact) return false;
       if (query.trim()) {
         const q = query.toLowerCase();
-        const hay = `${it.headline} ${it.summary} ${it.stocks
-          .map((s) => `${s.stock} ${s.ticker}`)
+        const hay = `${it.headline} ${it.summary} ${it.primarySector ?? ''} ${it.stocks
+          .map((s) => `${s.stock} ${s.ticker} ${s.sector ?? ''} ${s.whyAffected ?? ''} ${(s.affectedPeers ?? []).join(' ')}`)
           .join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [items, selectedSource, selectedImpact, query]);
+  }, [items, selectedSource, selectedSector, selectedImpact, query]);
 
   return (
     <section className="space-y-6">
@@ -329,7 +340,7 @@ export function NewsAnalysisPage() {
               </span>
             </div>
             <p className="text-xs sm:text-sm text-[#554F4B]">
-              Scraped live from Moneycontrol, Economic Times, Livemint, Times of India &amp; Groww — mapped to affected stocks, pros/cons, trend weightage &amp; projected % move.
+              Fresh market news from Livemint, Economic Times, Business Standard, Moneycontrol &amp; Market Wire — mapped to affected companies, sectors, why they are impacted &amp; projected % move.
             </p>
           </div>
 
@@ -391,33 +402,54 @@ export function NewsAnalysisPage() {
           {customError && <div className="text-xs text-[#C6361C]">{customError}</div>}
         </form>
 
-        {/* Source Filters & Search */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {allSources.map((src) => (
-              <button
-                key={src}
-                onClick={() => setSelectedSource(src)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
-                  selectedSource === src
-                    ? 'bg-[#1D1614] text-white'
-                    : 'bg-[#F3F0EB] text-[#554F4B] hover:bg-[#E7E3DC] hover:text-[#1A1412]'
-                }`}
-              >
-                {src}
-              </button>
-            ))}
+        {/* Source & Sector Filters & Search */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {allSources.map((src) => (
+                <button
+                  key={src}
+                  onClick={() => setSelectedSource(src)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                    selectedSource === src
+                      ? 'bg-[#1D1614] text-white'
+                      : 'bg-[#F3F0EB] text-[#554F4B] hover:bg-[#E7E3DC] hover:text-[#1A1412]'
+                  }`}
+                >
+                  {src}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full md:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A837C]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter company, sector, ticker..."
+                className="w-full rounded-lg border border-[#DEDAD3] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1A1412] placeholder:text-[#8A837C] focus:border-[#5B1FD6] focus:outline-none"
+              />
+            </div>
           </div>
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A837C]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter stock, ticker, keyword..."
-              className="w-full rounded-lg border border-[#DEDAD3] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1A1412] placeholder:text-[#8A837C] focus:border-[#5B1FD6] focus:outline-none"
-            />
-          </div>
+
+          {allSectors.length > 2 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#6E6863] mr-1">Sector:</span>
+              {allSectors.map((sec) => (
+                <button
+                  key={sec}
+                  onClick={() => setSelectedSector(sec)}
+                  className={`rounded-md px-2.5 py-0.5 text-[11px] font-semibold transition-all border ${
+                    selectedSector === sec
+                      ? 'border-[#5B1FD6] bg-[#EFE9FC] text-[#5B1FD6]'
+                      : 'border-[#E5E2DC] bg-white text-[#554F4B] hover:bg-[#FAF9F7]'
+                  }`}
+                >
+                  {sec}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {sourcesOk.length > 0 && (
@@ -519,12 +551,17 @@ export function NewsAnalysisPage() {
                         {it.source}
                       </span>
                       <SignalBadge signal={impactSignal} label={it.overallImpact} />
+                      {it.primarySector && (
+                        <span className="rounded-md bg-[#EFE9FC] border border-[#DED2FA] px-2 py-0.5 text-[10px] font-semibold text-[#5B1FD6]">
+                          {it.primarySector}
+                        </span>
+                      )}
                       <span className="text-[10px] rounded-md bg-[#FAF9F7] border border-[#E5E2DC] px-2 py-0.5 font-medium text-[#6E6863]">
-                        {it.analysisMode === 'groq-ai' ? 'Groq AI' : 'Heuristic Preview'}
+                        {it.analysisMode === 'groq-ai' ? 'Groq AI' : 'Analyst Engine'}
                       </span>
                     </div>
                     {it.publishedAt && (
-                      <span className="text-[11px] text-[#7A736D] tabular">{it.publishedAt}</span>
+                      <span className="text-[11px] font-medium text-[#146C43] tabular">{it.publishedAt}</span>
                     )}
                   </div>
 
@@ -558,11 +595,21 @@ export function NewsAnalysisPage() {
                           className="rounded-xl border border-[#E5E2DC] bg-[#FAF9F7] p-4 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-extrabold text-[#1A1412]">{s.stock}</span>
                               {s.ticker && (
                                 <span className="rounded bg-[#EFE9FC] border border-[#DED2FA] px-2 py-0.5 text-[10px] font-mono font-bold text-[#5B1FD6]">
                                   NSE: {s.ticker}
+                                </span>
+                              )}
+                              {s.sector && (
+                                <span className="rounded bg-white border border-[#E5E2DC] px-2 py-0.5 text-[10px] font-semibold text-[#4B4540]">
+                                  Sector: {s.sector}
+                                </span>
+                              )}
+                              {s.catalystType && (
+                                <span className="rounded bg-[#FDF4E7] border border-[#F3D9B1] px-2 py-0.5 text-[10px] font-semibold text-[#8F5B24]">
+                                  {s.catalystType}
                                 </span>
                               )}
                             </div>
@@ -627,9 +674,17 @@ export function NewsAnalysisPage() {
                             </div>
                           </div>
 
-                          <div className="space-y-1.5 text-xs leading-relaxed">
+                          <div className="space-y-2 text-xs leading-relaxed">
+                            {s.whyAffected && (
+                              <div className="rounded-lg border border-[#DED2FA] bg-white p-2.5 text-[#3B3531]">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-[#5B1FD6] mb-0.5">
+                                  Why Company &amp; Sector Are Affected
+                                </div>
+                                <p>{s.whyAffected}</p>
+                              </div>
+                            )}
                             <p className="text-[#4B4540]">
-                              <strong className="text-[#1A1412]">How it affects:</strong>{' '}
+                              <strong className="text-[#1A1412]">Stock Impact:</strong>{' '}
                               {s.howItAffects}
                             </p>
                             {s.futureOutlook && (
@@ -640,6 +695,21 @@ export function NewsAnalysisPage() {
                                   {s.futureOutlook}
                                 </span>
                               </p>
+                            )}
+                            {s.affectedPeers && s.affectedPeers.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6E6863]">
+                                  Sector Peers to Watch:
+                                </span>
+                                {s.affectedPeers.map((peer) => (
+                                  <span
+                                    key={peer}
+                                    className="rounded border border-[#E5E2DC] bg-white px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[#1A1412]"
+                                  >
+                                    {peer}
+                                  </span>
+                                ))}
+                              </div>
                             )}
                           </div>
 

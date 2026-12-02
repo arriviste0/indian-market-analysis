@@ -27,7 +27,26 @@ export type GiftNiftyQuote = Quote & {
 
 export type HistoryPoint = {
   date: string;
+  open: number;
+  high: number;
+  low: number;
   close: number;
+};
+
+export type IntradayPoint = {
+  time: string;
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  price: number;
+};
+
+export type IntradayHistory = {
+  symbol: string;
+  prevClose: number | null;
+  lastPrice: number | null;
+  points: IntradayPoint[];
 };
 
 export type TickerDef = { symbol: string; label: string; candidates?: string[] };
@@ -126,22 +145,97 @@ export async function getHistory(symbol = '^NSEI', range = '1mo'): Promise<Histo
     const json = await res.json();
     const result = json?.chart?.result?.[0];
     const timestamps: number[] = result?.timestamp ?? [];
-    const closes: (number | null)[] = result?.indicators?.quote?.[0]?.close ?? [];
+    const quote = result?.indicators?.quote?.[0] ?? {};
+    const opens: (number | null)[] = quote.open ?? [];
+    const highs: (number | null)[] = quote.high ?? [];
+    const lows: (number | null)[] = quote.low ?? [];
+    const closes: (number | null)[] = quote.close ?? [];
     const out: HistoryPoint[] = [];
     for (let i = 0; i < timestamps.length; i++) {
       const c = closes[i];
       if (typeof c === 'number' && Number.isFinite(c)) {
+        const o = typeof opens[i] === 'number' && Number.isFinite(opens[i]) ? (opens[i] as number) : c;
+        const h = typeof highs[i] === 'number' && Number.isFinite(highs[i]) ? (highs[i] as number) : Math.max(o, c);
+        const l = typeof lows[i] === 'number' && Number.isFinite(lows[i]) ? (lows[i] as number) : Math.min(o, c);
         const d = new Date(timestamps[i] * 1000).toLocaleDateString('en-IN', {
           day: '2-digit',
           month: 'short',
           timeZone: 'Asia/Kolkata',
         });
-        out.push({ date: d, close: Number(c.toFixed(2)) });
+        out.push({
+          date: d,
+          open: Number(o.toFixed(2)),
+          high: Number(Math.max(h, o, c).toFixed(2)),
+          low: Number(Math.min(l, o, c).toFixed(2)),
+          close: Number(c.toFixed(2)),
+        });
       }
     }
     return out;
   } catch {
     return [];
+  }
+}
+
+export async function getIntradayHistory(symbol = '^NSEI'): Promise<IntradayHistory> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+    symbol
+  )}?interval=1m&range=1d`;
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return { symbol, prevClose: null, lastPrice: null, points: [] };
+    const json = await res.json();
+    const result = json?.chart?.result?.[0];
+    const meta = result?.meta;
+    const timestamps: number[] = result?.timestamp ?? [];
+    const quote = result?.indicators?.quote?.[0] ?? {};
+    const opens: (number | null)[] = quote.open ?? [];
+    const highs: (number | null)[] = quote.high ?? [];
+    const lows: (number | null)[] = quote.low ?? [];
+    const closes: (number | null)[] = quote.close ?? [];
+    const points: IntradayPoint[] = [];
+
+    for (let i = 0; i < timestamps.length; i++) {
+      const c = closes[i];
+      if (typeof c === 'number' && Number.isFinite(c)) {
+        const o = typeof opens[i] === 'number' && Number.isFinite(opens[i]) ? (opens[i] as number) : c;
+        const h = typeof highs[i] === 'number' && Number.isFinite(highs[i]) ? (highs[i] as number) : Math.max(o, c);
+        const l = typeof lows[i] === 'number' && Number.isFinite(lows[i]) ? (lows[i] as number) : Math.min(o, c);
+        const time = new Date(timestamps[i] * 1000).toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Asia/Kolkata',
+        });
+        points.push({
+          time,
+          timestamp: timestamps[i] * 1000,
+          open: Number(o.toFixed(2)),
+          high: Number(Math.max(h, o, c).toFixed(2)),
+          low: Number(Math.min(l, o, c).toFixed(2)),
+          price: Number(c.toFixed(2)),
+        });
+      }
+    }
+
+    const prevClose =
+      typeof meta?.chartPreviousClose === 'number'
+        ? meta.chartPreviousClose
+        : typeof meta?.previousClose === 'number'
+          ? meta.previousClose
+          : null;
+    const lastPrice =
+      typeof meta?.regularMarketPrice === 'number'
+        ? meta.regularMarketPrice
+        : points[points.length - 1]?.price ?? null;
+
+    return { symbol, prevClose, lastPrice, points };
+  } catch {
+    return { symbol, prevClose: null, lastPrice: null, points: [] };
   }
 }
 

@@ -13,10 +13,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { BarChart3, Building2, Coins, RefreshCw } from 'lucide-react';
+import { BarChart3, Building2, Coins } from 'lucide-react';
 import type { Quote } from '@/lib/yahoo';
 import type { FiiDiiResult } from '@/lib/breadth';
+import { useMarketStream } from '@/lib/use-market-stream';
 import { ChangeText } from './SignalBadge';
+import { StreamControls } from './StreamControls';
 
 type SectorsPayload = {
   sectors: Quote[];
@@ -46,25 +48,23 @@ function heatStyle(pct: number | null): string {
 }
 
 export function SectorsRadarPage() {
-  const [data, setData] = React.useState<SectorsPayload | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
+  const [streamEnabled, setStreamEnabled] = React.useState(true);
+  const [forceLive, setForceLive] = React.useState(false);
 
-  const load = React.useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      const res = await fetch('/api/sectors', { cache: 'no-store' });
-      const json: SectorsPayload = await res.json();
-      setData(json);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    load(false);
-  }, [load]);
+  const {
+    data,
+    loading,
+    refreshing,
+    error,
+    connectionState,
+    streamMeta,
+    refresh,
+  } = useMarketStream<SectorsPayload>({
+    streamUrl: '/api/stream/sectors',
+    fallbackUrl: '/api/sectors',
+    enabled: streamEnabled,
+    forceLive,
+  });
 
   if (loading && !data) {
     return (
@@ -104,7 +104,7 @@ export function SectorsRadarPage() {
   return (
     <section className="space-y-6">
       {/* Header */}
-      <div className="card flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="card flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EFE9FC] text-[#5B1FD6]">
@@ -118,11 +118,25 @@ export function SectorsRadarPage() {
             Live NSE sectoral rotation heatmap, 10-day institutional FII/DII flows, and macro triggers.
           </p>
         </div>
-        <button onClick={() => load(true)} disabled={refreshing} className="btn-dark self-start sm:self-auto">
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh Live
-        </button>
+        <StreamControls
+          connectionState={connectionState}
+          streamMeta={streamMeta}
+          marketOpen={Boolean(data?.market?.open)}
+          streamEnabled={streamEnabled}
+          onToggleStream={setStreamEnabled}
+          forceLive={forceLive}
+          onToggleForceLive={setForceLive}
+          refreshing={refreshing}
+          onRefresh={() => void refresh()}
+          updatedAt={data?.updatedAt}
+        />
       </div>
+
+      {error && (
+        <div className="rounded-xl border border-[#F8C8BE] bg-[#FDECE8] px-4 py-2.5 text-xs text-[#B9381E]">
+          {error}
+        </div>
+      )}
 
       {/* Sector Heatmap Tiles */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
@@ -189,7 +203,7 @@ export function SectorsRadarPage() {
                     fontSize: '12px',
                   }}
                 />
-                <Bar dataKey="changePct" name="Change %" radius={[6, 6, 0, 0]}>
+                <Bar dataKey="changePct" name="Change %" radius={[6, 6, 0, 0]} isAnimationActive={false}>
                   {sectorChartData.map((entry, idx) => (
                     <Cell key={idx} fill={entry.changePct >= 0 ? '#5B1FD6' : '#E55B3C'} />
                   ))}

@@ -3,28 +3,24 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import {
   ArrowDownRight,
   ArrowUpRight,
   Gauge,
   Globe,
-  RefreshCw,
-  TrendingUp,
 } from 'lucide-react';
 import type { Factor, Signal } from '@/lib/sentiment';
-import type { GiftNiftyQuote, HistoryPoint, Quote } from '@/lib/yahoo';
+import type { GiftNiftyQuote, HistoryPoint, IntradayHistory, Quote } from '@/lib/yahoo';
 import type { Breadth, FiiDiiResult } from '@/lib/breadth';
+import { useMarketStream } from '@/lib/use-market-stream';
 import { FactorCard } from './FactorCard';
 import { ChangeText, SignalBadge } from './SignalBadge';
 import { SentimentGauge } from './SentimentGauge';
+import { StreamControls } from './StreamControls';
+import {
+  LiveTickStreamCard,
+  NiftyTrajectoryCard,
+  type LiveTickSample,
+} from './LiveMarketCharts';
 
 type SentimentPayload = {
   score: number;
@@ -42,42 +38,100 @@ type SentimentPayload = {
   breadth: Breadth;
   fiiDii: FiiDiiResult;
   niftyHistory: HistoryPoint[];
+  niftyIntraday?: IntradayHistory;
   market: { phase: string; label: string; ist: string; open: boolean };
   updatedAt: string;
 };
 
-export function GlobalMarketsPage() {
-  const [data, setData] = React.useState<SentimentPayload | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [autoRefresh, setAutoRefresh] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+function formatIstSeconds(iso?: string): string {
+  const dt = iso ? new Date(iso) : new Date();
+  return dt.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Kolkata',
+  });
+}
 
-  const load = React.useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      setError(null);
-      const res = await fetch('/api/sentiment', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json: SentimentPayload = await res.json();
-      setData(json);
-    } catch (e) {
-      setError((e as Error).message || 'Failed to load live market cues');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+export function GlobalMarketsPage() {
+  const [streamEnabled, setStreamEnabled] = React.useState(true);
+  const [forceLive, setForceLive] = React.useState(false);
+  const [liveTicks, setLiveTicks] = React.useState<LiveTickSample[]>([]);
+  const [tickDirs, setTickDirs] = React.useState<Record<string, 'up' | 'down'>>({});
+  const flashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleData = React.useCallback(
+    (next: SentimentPayload, prev: SentimentPayload | null) => {
+      const niftyNext = next.quotes.india.find((q) => q.symbol === '^NSEI')?.price ?? null;
+      const sensexNext = next.quotes.india.find((q) => q.symbol === '^BSESN')?.price ?? null;
+      const vixNext = next.quotes.india.find((q) => q.symbol === '^INDIAVIX')?.price ?? null;
+      const giftNext = next.quotes.gift?.price ?? null;
+      const nasdaqNext = next.quotes.global.find((q) => q.symbol === '^IXIC')?.price ?? null;
+      const dowNext = next.quotes.global.find((q) => q.symbol === '^DJI')?.price ?? null;
+
+      const adv = next.breadth?.advances ?? null;
+      const dec = next.breadth?.declines ?? null;
+      const advPct =
+        adv != null && dec != null && adv + dec > 0
+          ? Number(((adv / (adv + dec)) * 100).toFixed(1))
+          : null;
+
+      const sample: LiveTickSample = {
+        time: formatIstSeconds(next.updatedAt),
+        nifty: niftyNext,
+        gift: giftNext,
+        vix: vixNext,
+        sentiment: next.score,
+        advPct,
+      };
+      setLiveTicks((curr) => [...curr.slice(-89), sample]);
+
+      if (prev) {
+        const dirs: Record<string, 'up' | 'down'> = {};
+        const compare = (key: string, currVal: number | null, prevVal: number | null | undefined) => {
+          if (currVal != null && prevVal != null && currVal !== prevVal) {
+            dirs[key] = currVal > prevVal ? 'up' : 'down';
+          }
+        };
+        compare('Nifty 50', niftyNext, prev.quotes.india.find((q) => q.symbol === '^NSEI')?.price);
+        compare('Sensex', sensexNext, prev.quotes.india.find((q) => q.symbol === '^BSESN')?.price);
+        compare('GIFT Nifty', giftNext, prev.quotes.gift?.price);
+        compare('India VIX', vixNext, prev.quotes.india.find((q) => q.symbol === '^INDIAVIX')?.price);
+        compare('NASDAQ', nasdaqNext, prev.quotes.global.find((q) => q.symbol === '^IXIC')?.price);
+        compare('Dow Jones', dowNext, prev.quotes.global.find((q) => q.symbol === '^DJI')?.price);
+
+        if (Object.keys(dirs).length > 0) {
+          setTickDirs(dirs);
+          if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+          flashTimerRef.current = setTimeout(() => setTickDirs({}), 1500);
+        }
+      }
+    },
+    []
+  );
+
+  React.useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
   }, []);
 
-  React.useEffect(() => {
-    load(false);
-  }, [load]);
-
-  React.useEffect(() => {
-    if (!autoRefresh) return;
-    const id = setInterval(() => load(false), 60000);
-    return () => clearInterval(id);
-  }, [autoRefresh, load]);
+  const {
+    data,
+    loading,
+    refreshing,
+    error,
+    connectionState,
+    streamMeta,
+    refresh,
+  } = useMarketStream<SentimentPayload>({
+    streamUrl: '/api/stream/sentiment',
+    fallbackUrl: '/api/sentiment',
+    enabled: streamEnabled,
+    forceLive,
+    onData: handleData,
+  });
 
   if (loading && !data) {
     return (
@@ -128,11 +182,7 @@ export function GlobalMarketsPage() {
   const vixBarPct = vixVal != null ? Math.min(100, Math.max(4, (vixVal / 30) * 100)) : 0;
 
   const history = data?.niftyHistory ?? [];
-  const histStart = history[0]?.close;
-  const histEnd = history[history.length - 1]?.close;
-  const histChangePct =
-    histStart && histEnd ? ((histEnd - histStart) / histStart) * 100 : null;
-  const chartPositive = (histChangePct ?? 0) >= 0;
+  const isStreaming = connectionState === 'live';
 
   const stripIndices = [
     { label: 'Nifty 50', price: nifty?.price, pct: nifty?.changePct, dec: 2 },
@@ -214,27 +264,24 @@ export function GlobalMarketsPage() {
           </div>
 
           {/* CTA Bar */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              onClick={() => load(true)}
-              disabled={refreshing}
-              className="btn-primary px-5 py-2.5 text-sm shadow-sm"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Refreshing…' : 'Refresh Live Data'}
-            </button>
-            <Link href="/news" className="btn-outline px-4 py-2.5 text-sm">
-              Open News &amp; AI Impact →
-            </Link>
-            <label className="flex items-center gap-1.5 text-xs text-[#6E6863] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="rounded border-[#CFC9BF] text-[#5B1FD6] focus:ring-[#5B1FD6]"
-              />
-              Auto 60s
-            </label>
+          <div className="space-y-2.5 pt-1">
+            <StreamControls
+              connectionState={connectionState}
+              streamMeta={streamMeta}
+              marketOpen={Boolean(data?.market?.open)}
+              streamEnabled={streamEnabled}
+              onToggleStream={setStreamEnabled}
+              forceLive={forceLive}
+              onToggleForceLive={setForceLive}
+              refreshing={refreshing}
+              onRefresh={() => void refresh()}
+              updatedAt={data?.updatedAt}
+            />
+            <div>
+              <Link href="/news" className="btn-outline px-4 py-2 text-xs">
+                Open News &amp; AI Impact →
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -302,27 +349,38 @@ export function GlobalMarketsPage() {
       {/* Hairline-Bordered 6-Cell Index Strip (Miter bottom grid pattern) */}
       <div className="rounded-xl border border-[#E5E2DC] bg-white overflow-hidden">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E2DC]">
-          {stripIndices.map((t) => (
-            <div
-              key={t.label}
-              className="relative p-4 hover:bg-[#FAF9F7] transition-colors flex flex-col justify-between"
-            >
-              <span className="absolute right-2.5 bottom-2 text-[10px] text-[#B8B1A7]">↗</span>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6863]">
-                  {t.label}
+          {stripIndices.map((t) => {
+            const flash = tickDirs[t.label];
+            return (
+              <div
+                key={t.label}
+                className={`relative p-4 transition-colors duration-300 flex flex-col justify-between ${
+                  flash === 'up'
+                    ? 'bg-[#E8F6EF]/70'
+                    : flash === 'down'
+                      ? 'bg-[#FDECE8]/70'
+                      : 'hover:bg-[#FAF9F7]'
+                }`}
+              >
+                <span className="absolute right-2.5 bottom-2 text-[10px] text-[#B8B1A7]">
+                  {flash === 'up' ? '▲' : flash === 'down' ? '▼' : '↗'}
                 </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6863]">
+                    {t.label}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-lg font-extrabold text-[#1A1412] tabular">
+                  {t.price != null
+                    ? t.price.toLocaleString('en-IN', { maximumFractionDigits: t.dec })
+                    : '—'}
+                </div>
+                <div className="mt-0.5 text-xs">
+                  <ChangeText pct={t.pct ?? null} />
+                </div>
               </div>
-              <div className="mt-1.5 text-lg font-extrabold text-[#1A1412] tabular">
-                {t.price != null
-                  ? t.price.toLocaleString('en-IN', { maximumFractionDigits: t.dec })
-                  : '—'}
-              </div>
-              <div className="mt-0.5 text-xs">
-                <ChangeText pct={t.pct ?? null} />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -599,78 +657,16 @@ export function GlobalMarketsPage() {
         </div>
       </div>
 
-      {/* Nifty 50 1-Month Chart + Macro & Institutional */}
+      {/* Real-Time Intraday & Stream Charts + Macro & Institutional */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="card lg:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-[#5B1FD6]" />
-              <h2 className="text-base font-bold text-[#1A1412]">Nifty 50 — 1 Month Trajectory</h2>
-              {histChangePct != null && (
-                <span
-                  className={`badge tabular ${
-                    chartPositive
-                      ? 'bg-[#E8F6EF] text-[#146C43]'
-                      : 'bg-[#FDECE8] text-[#C6361C]'
-                  }`}
-                >
-                  1M: {chartPositive ? '+' : ''}
-                  {histChangePct.toFixed(2)}%
-                </span>
-              )}
-            </div>
-            {nifty?.price != null && (
-              <div className="text-sm font-semibold tabular">
-                <span className="text-[#1A1412] mr-2">
-                  {nifty.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                </span>
-                <ChangeText pct={nifty.changePct} />
-              </div>
-            )}
-          </div>
-          <div className="h-60 w-full">
-            {history.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={history} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="niftyPurpleGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#5B1FD6" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#5B1FD6" stopOpacity={0.01} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#ECE9E2" />
-                  <XAxis dataKey="date" tick={{ fill: '#6E6863', fontSize: 11 }} />
-                  <YAxis
-                    domain={['auto', 'auto']}
-                    tick={{ fill: '#6E6863', fontSize: 11 }}
-                    width={58}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#E5E2DC',
-                      borderRadius: '0.75rem',
-                      color: '#1A1412',
-                      fontSize: '12px',
-                      boxShadow: '0 8px 24px rgba(26,20,18,0.08)',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="close"
-                    name="Nifty 50"
-                    stroke="#5B1FD6"
-                    strokeWidth={2.5}
-                    fill="url(#niftyPurpleGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-[#6E6863]">
-                Chart history unavailable
-              </div>
-            )}
-          </div>
+        <div className="lg:col-span-2 space-y-5">
+          <NiftyTrajectoryCard
+            nifty={nifty}
+            niftyHistory={history}
+            niftyIntraday={data?.niftyIntraday}
+            isStreaming={isStreaming}
+          />
+          <LiveTickStreamCard ticks={liveTicks} isStreaming={isStreaming} />
         </div>
 
         <div className="card space-y-3">

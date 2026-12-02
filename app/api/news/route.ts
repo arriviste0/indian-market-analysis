@@ -3,16 +3,17 @@ import { fetchNews } from '@/lib/news';
 import { analyzeNews } from '@/lib/groq';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   try {
     const customApiKey = req.headers.get('x-groq-key') || undefined;
     const groqConfigured = Boolean(customApiKey?.trim() || process.env.GROQ_API_KEY?.trim());
 
-    const { items, errors, sourcesOk } = await fetchNews(12);
+    const { items, errors, sourcesOk } = await fetchNews(22);
 
     const analyzed = await Promise.all(
-      items.slice(0, 9).map((it) =>
+      items.slice(0, 18).map((it) =>
         analyzeNews(it.title, it.source, {
           snippet: it.snippet,
           link: it.link,

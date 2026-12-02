@@ -1,27 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getQuotes, SECTOR_INDICES, MACRO } from '@/lib/yahoo';
-import { getFiiDii } from '@/lib/breadth';
-import { marketPhase, isMarketOpen } from '@/lib/market-hours';
+import { buildSectorsPayload } from '@/lib/live-data';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const [sectors, macro, fiiDii] = await Promise.all([
-    getQuotes(SECTOR_INDICES),
-    getQuotes(MACRO),
-    getFiiDii(),
-  ]);
-
-  const sortedSectors = [...sectors].sort((a, b) => (b.changePct ?? -999) - (a.changePct ?? -999));
-
-  return NextResponse.json(
-    {
-      sectors: sortedSectors,
-      macro,
-      fiiDii,
-      market: { ...marketPhase(), open: isMarketOpen() },
-      updatedAt: new Date().toISOString(),
-    },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
+  const payload = await buildSectorsPayload({ streamMode: false });
+  return NextResponse.json(payload, { headers: { 'Cache-Control': 'no-store' } });
 }
